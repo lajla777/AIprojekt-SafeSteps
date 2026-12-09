@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="sl">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SafeSteps - 3D Walking Path</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+
+    <header>
+        <p>3D prikaz ocenjene poti hoje</p>
+    </header>
+
+    <main>
+        <canvas id="glCanvas"></canvas>
+
+        <section class="controls">
+            <div class="time-info">
+                <span>Časovni vzorec</span>
+                <span id="sampleLabel">0</span>
+            </div>
+
+            <input type="range" id="pathSlider" min="0" max="0" value="0">
+
+            <div class="time-info">
+                <span>Višina / orientacija</span>
+                <span id="zScaleLabel">višina: 0 m</span>
+            </div>
+
+            <div class="buttons">
+                <button id="playButton">Play</button>
+                <button id="pauseButton">Pause</button>
+                <button id="resetButton">Reset</button>
+            </div>
+
+            <p id="status">Nalaganje podatkov ...</p>
+        </section>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/gl-matrix@3.4.3/gl-matrix-min.js"></script>
+    <script src="js/gldemo.js"></script>
+
+</body>
+
+</html>

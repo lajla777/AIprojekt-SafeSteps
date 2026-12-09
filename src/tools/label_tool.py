@@ -1,8 +1,6 @@
 import json
 import numpy as np
 import matplotlib.pyplot as plt
-from pathlib import Path
-
 from scipy.spatial.transform import Rotation as R
 from scipy.signal import find_peaks
 from ahrs.filters import Madgwick
@@ -27,6 +25,10 @@ LABEL_COLORS = {
 }
 
 def _resample_to_rate(arr, src_fvz, dst_fvz, dst_n):
+    arr = np.asarray(arr)
+
+    if len(arr) == 0 or src_fvz <= 0 or dst_fvz <= 0:
+        raise ValueError("Invalid signal or sampling frequency.")
 
     # časovna os originalnega signala
     t_src = np.arange(len(arr)) / src_fvz
@@ -120,21 +122,30 @@ def orientation(gyro, accel, mag, gyro_fvz, accel_fvz, mag_fvz):
             roll - nagib
 
     """
-    gyro_raw = gyro.copy()
-    N = len(gyro_raw)
 
-    # Če je frekvenca ali dolžina drugačna interpolacija
+    gyro = np.asarray(gyro, dtype=float)
+    accel = np.asarray(accel, dtype=float)
+    mag = np.asarray(mag, dtype=float)
 
+    if gyro.ndim != 2 or gyro.shape[1] != 3:
+        raise ValueError("Gyroscope data must have shape (N, 3).")
+
+    if len(gyro) < 2:
+        raise ValueError("Not enough gyroscope samples.")
+
+    N = len(gyro)
+
+    # Pospeškomer in magnetometer prilagodimo frekvenci žiroskopa.
     if abs(accel_fvz - gyro_fvz) > 0.5 or len(accel) != N:
         accel = _resample_to_rate(accel, accel_fvz, gyro_fvz, N)
     if abs(mag_fvz - gyro_fvz) > 0.5 or len(mag) != N:
-        mag = _resample_to_rate(mag, mag_fvz, gyro_fvz, N)
+        mag = _resample_to_rate( mag, mag_fvz, gyro_fvz, N)
 
     # apliciranje biasa če je na začetku senzor pri miru 
     # preiskus--- bolj malo spremeni
     bias_samples = int(gyro_fvz * 2.0) # vzame prve 2 sekundi preveri če je primiru
 
-    gyro_window = gyro_raw[:bias_samples]
+    gyro_window = gyro[:bias_samples]
     if gyro_window.std(axis=0).max() < 0.5:
         gyro_bias = gyro_window.mean(axis=0)
     else:
@@ -142,7 +153,7 @@ def orientation(gyro, accel, mag, gyro_fvz, accel_fvz, mag_fvz):
         print("WARNING: sensor wasn't still at start — bias not applied")
 
 
-    gyro_debiased = gyro_raw - gyro_bias # odstranitev biasa bolj poiskus ni spremenilo veliko
+    gyro_debiased = gyro - gyro_bias # odstranitev biasa bolj poiskus ni spremenilo veliko
     gyro_rad = np.deg2rad(gyro_debiased) # žiroskop v radiane 
     print(f"Gyro bias — X:{gyro_bias[0]:.3f}  Y:{gyro_bias[1]:.3f}  Z:{gyro_bias[2]:.3f} °/s")
 
@@ -181,18 +192,30 @@ def orientation(gyro, accel, mag, gyro_fvz, accel_fvz, mag_fvz):
 
     return Q, yaw, pitch, roll
 
-def pair_angle_distance(yaw, tof_matrix, gyro_fvz, tof_fvz):
-    """Naredi pare za json datoteko [angle, distance]"""
+
+def pair_angle_distance(yaw, tof_matrix, gyro_fvz, tof_fvz, start_index=0):
+    """
+    Naredi pare [yaw, distance].
+
+    start_index določa začetni ToF vzorec segmenta,
+    da se časovna os pravilno poravna z IMU.
+    """
+
     N_tof = len(tof_matrix)
     N_yaw = len(yaw)
 
     t_yaw = np.arange(N_yaw) / gyro_fvz
-    t_tof = np.arange(N_tof) / tof_fvz
 
-    t_max = min(t_yaw[-1], t_tof[-1])
-    mask  = t_tof <= t_max
+    t_tof = (start_index + np.arange(N_tof)) / tof_fvz
 
-    yaw_resampled = np.interp(t_tof[mask], t_yaw, yaw)
+    mask = (
+        (t_tof >= t_yaw[0]) &
+        (t_tof <= t_yaw[-1])
+    )
+    if not np.any(mask):
+        return []
+
+    yaw_resampled = np.interp(t_tof[mask], t_yaw,yaw)
 
     if tof_matrix.ndim == 1:
         distances = tof_matrix[mask]
@@ -206,10 +229,14 @@ class LabelTool:
         self.signals = {}
         self.fvz_map = {}
         for name, (arr, fvz) in signals.items():
-            self.signals[name] = arr
+            self.signals[name] = np.asarray(arr)
             self.fvz_map[name] = fvz
 
         self.names = list(signals.keys())
+
+        if not self.names:
+            raise ValueError("No signals were provided.")
+
         self.Fvz = self.fvz_map[self.names[0]]
         self.save_path = save_path
 
@@ -229,21 +256,27 @@ class LabelTool:
             accel, accel_fvz = imu_signals["accel"]
             mag, mag_fvz = imu_signals["mag"]
 
+            print(
+                f"IMU durations — "
+                f"gyro: {len(gyro) / self.gyro_fvz:.2f}s "
+                f"accel: {len(accel) / accel_fvz:.2f}s "
+                f"mag: {len(mag) / mag_fvz:.2f}s"
+            )
+
+            print(
+                f"ToF duration — {self.tof_duration:.2f}s"
+            )
+
+            print("Calibrating magnetometer...")
             mag_cal = calibrate_mag(mag)
 
-            print(f"IMU durations  — "
-                  f"gyro: {len(gyro)/self.gyro_fvz:.2f}s  "
-                  f"accel: {len(accel)/accel_fvz:.2f}s  "
-                  f"mag: {len(mag)/mag_fvz:.2f}s")
-            print(f"ToF duration   — {self.tof_duration:.2f}s")
-            print("Computing orientation…")
-            mag_cal = calibrate_mag(mag)
+            print("Computing orientation...")
 
             self.Q, self.yaw, self.pitch, self.roll = orientation(
                 gyro, accel, mag_cal,
                 gyro_fvz=self.gyro_fvz,
                 accel_fvz=accel_fvz,
-                mag_fvz=mag_fvz,
+                mag_fvz=mag_fvz
             )
 
             print(f"Orientation: {len(self.yaw)} samples @ {self.gyro_fvz:.1f} Hz  "
@@ -257,6 +290,9 @@ class LabelTool:
                 tof_fvz=self.Fvz,
                 gyro_fvz=self.gyro_fvz,
                 tof_total_duration=self.tof_duration,
+                accel=accel,
+                accel_fvz=accel_fvz,
+                tof_matrix=self.signals[self.names[0]]
             )
 
         n = len(self.names)
@@ -291,7 +327,17 @@ class LabelTool:
         """
         if self.yaw is None:
             return []
-        yaw_tof = np.interp(np.arange(self.total_samples)/self.Fvz, np.arange(len(self.yaw)) / self.gyro_fvz, self.yaw)
+
+        t_tof = (np.arange(self.total_samples) /self.Fvz)
+
+        t_yaw = (np.arange(len(self.yaw)) /self.gyro_fvz)
+
+        valid = t_tof <= t_yaw[-1]
+
+        if not np.any(valid):
+            return []
+
+        yaw_tof = np.interp(t_tof[valid], t_yaw, self.yaw)
         peaks, _ = find_peaks(yaw_tof, prominence=15)
         valleys, _ = find_peaks(-yaw_tof, prominence=15)
         turns = np.sort(np.concatenate([peaks, valleys]))
@@ -299,12 +345,21 @@ class LabelTool:
             return []
         if turns[0] > 0:
             turns = np.concatenate([[0], turns])
-        if turns[-1] < self.total_samples - 1:
-            turns = np.concatenate([turns, [self.total_samples - 1]])
+
+        last_valid = len(yaw_tof) - 1
+
+        if turns[-1] < last_valid:
+            turns = np.concatenate([
+                turns,
+                [last_valid]
+            ])
 
         sweeps = []
         for i in range(len(turns) - 1):
-            sweeps.append((turns[i], turns[i + 1]))
+            sweeps.append((
+                int(turns[i]),
+                int(turns[i + 1])
+            ))
 
         # merga prvi in zadnji sweep z ostalimi, ker navadno niso celotni  
         if len(sweeps) >= 4:
@@ -312,11 +367,15 @@ class LabelTool:
             last_merged = (sweeps[-2][0], sweeps[-1][1])
             sweeps = [first_merged] + sweeps[2:-2] + [last_merged]
         elif len(sweeps) == 3:
-            first_merged = (sweeps[0][0], sweeps[1][1])
-            last_merged = (sweeps[1][0], sweeps[2][1])
-            sweeps = [first_merged, last_merged]
+            sweeps = [
+                (sweeps[0][0], sweeps[1][1]),
+                (sweeps[1][0], sweeps[2][1])
+            ]
+
         elif len(sweeps) == 2:
-            sweeps = [(sweeps[0][0], sweeps[1][1])]
+            sweeps = [
+                (sweeps[0][0], sweeps[1][1])
+            ]
 
         return sweeps
     
@@ -369,29 +428,37 @@ class LabelTool:
                 s, e = self.sweep_pending
                 title += f"  |  Sweep: {s/self.Fvz:.2f}s – {e/self.Fvz:.2f}s → press label key"
         self.axes[0].set_title(title)
-        self.fig.canvas.draw()
-
+        self.fig.canvas.draw_idle()
 
     def onclick(self, event):
-        if event.inaxes not in self.axes or event.xdata is None:  
+        if (
+            event.inaxes not in self.axes or
+            event.xdata is None
+        ):
             return
-        x_time = event.xdata
-        x = int(x_time * self.Fvz) 
 
-        if self.viewer is not None:                             
-            self.viewer.update(x)
-        if event.inaxes not in self.axes or event.xdata is None:
-            return
-        
         x_time = event.xdata
         x = int(x_time * self.Fvz)
 
+        x = max(
+            0,
+            min(x, self.total_samples - 1)
+        )
+
+        if self.viewer is not None:
+            self.viewer.update(x)
+
         if self.select_mode:
             self.selected = None
+
             for seg in self.segments:
                 if seg["start"] <= x <= seg["end"]:
                     self.selected = seg
-                    print(f"Selected: {seg['label']} ({seg['start']}–{seg['end']})")
+
+                    print(
+                        f"Selected: {seg['label']} "
+                        f"({seg['start']}–{seg['end']})"
+                    )
                     break
             if self.selected is None:
                 print("No segment at click position")
@@ -445,9 +512,12 @@ class LabelTool:
                 print(f"Updated label → {self.selected['label']}")
                 self.selected = None
                 self.redraw()
+                return
+
             elif event.key == "d":
                 self.delete_selected()
-        
+                return
+            return
         if event.key in LABELS:
             if self.sweep_pending is None:
                 print("Click a sweep first")
@@ -502,6 +572,7 @@ class LabelTool:
             self.draw_segment(seg)
         self.fig.canvas.draw()
         self.update_title()
+        self.fig.canvas.draw_idle()
 
     def delete_selected(self):
         if self.selected is None:
@@ -515,7 +586,6 @@ class LabelTool:
     def save(self):
         tof_matrix = self.signals[self.names[0]]
         tof_fvz = self.fvz_map[self.names[0]]
-        primary = tof_matrix[:, 0] if tof_matrix.ndim > 1 else tof_matrix
 
         clean = []
         for s in self.segments:
@@ -526,11 +596,14 @@ class LabelTool:
                 pairs = pair_angle_distance(
                     self.yaw, seg_tof,
                     gyro_fvz=self.gyro_fvz,
-                    tof_fvz=tof_fvz
+                    tof_fvz=tof_fvz,
+                    start_index=s["start"]
                 )
                 angle_distance = [
-                    [None if np.isnan(a) else round(a, 4),
-                     None if np.isnan(d) else round(d, 2)]
+                    [
+                        None if np.isnan(a) else round(a, 4),
+                        None if np.isnan(d) else round(d, 2)
+                    ]
                     for a, d in pairs
                 ]
 
@@ -547,7 +620,21 @@ class LabelTool:
                 "angle_distance": angle_distance
             })
 
-        with open(self.save_path, "w") as f:
-            json.dump(clean, f, indent=2)
-
-        print(f"Saved {len(clean)} segments {self.save_path}")
+        self.save_path.parent.mkdir(
+            parents=True,
+            exist_ok=True
+        )
+        with open(
+            self.save_path,
+            "w",
+            encoding="utf-8"
+        ) as f:
+            json.dump(
+                clean,
+                f,
+                indent=2
+            )
+        print(
+            f"Saved {len(clean)} segments "
+            f"to {self.save_path}"
+        )

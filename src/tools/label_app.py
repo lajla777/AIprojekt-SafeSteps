@@ -1,18 +1,18 @@
 import os
 import sys
-import matplotlib.pyplot as plt
 from pathlib import Path
+from collections import Counter
+import matplotlib.pyplot as plt
 
 BASE_DIR = Path(__file__).resolve().parent
-PROJECT_ROOT = BASE_DIR.parent
+SRC_DIR = BASE_DIR.parent
+PROJECT_ROOT = SRC_DIR.parent
 
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
 
 from decoder.decode import decode_file
 from tools.visualization import sestavi_podatke, v_pakete
-from collections import Counter
-
 from tools.label_tool import LabelTool
 
 LABELS_DIR = PROJECT_ROOT / "labels"
@@ -25,18 +25,18 @@ def get_bin_path():
         path = input("Enter path to .bin file: ").strip()
 
     path = path.strip('"').strip("'")
+    bin_path = Path(path)
 
-    if not os.path.isfile(path):
-        print(f"File not found: {path}")
+    if not bin_path.is_absolute():
+        bin_path = Path.cwd() / bin_path
+    if not bin_path.is_file():
+        print(f"File not found: {bin_path}")
         sys.exit(1)
+    return bin_path.resolve()
 
-    return path
 def make_save_path(bin_path):
-    LABELS_DIR.mkdir(exist_ok=True)
-
-    stem = Path(bin_path).stem
-    filename = f"labels_{stem}.json"
-
+    LABELS_DIR.mkdir(parents=True, exist_ok=True)
+    filename = f"labels_{bin_path.stem}.json"
     return LABELS_DIR / filename
 
 if __name__ == "__main__":
@@ -46,7 +46,7 @@ if __name__ == "__main__":
     print(f"Loading:   {bin_path}")
     print(f"Saving to: {save_path}")
 
-    packets = decode_file(bin_path)
+    packets = decode_file(str(bin_path))
 
     if not packets:
         print("Error: No packets could be parsed from the file")
@@ -59,16 +59,17 @@ if __name__ == "__main__":
 
     except ValueError as e:
         print(f"\nERROR loading sensor data: {e}")
-
-        counts = Counter()
-
-        for p in seznam:
-            counts[p.id] += 1
+        
+        counts = Counter(p.id for p in packets)
 
         print("\nPacket IDs found:")
         for pid, cnt in sorted(counts.items()):
             print(f"  ID 0x{pid:02X}: {cnt} packets")
 
+        sys.exit(1)
+
+    if Fvz <= 0 or len(tof_matrix) == 0:
+        print("ERROR: Invalid ToF sampling frequency or empty data.")
         sys.exit(1)
 
     tof_duration = len(tof_matrix) / Fvz
