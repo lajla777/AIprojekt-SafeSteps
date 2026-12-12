@@ -1,18 +1,23 @@
-
 <!DOCTYPE html>
 <html lang="sl">
 
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
     <title>SafeSteps - 3D Orientation</title>
-
     <link rel="stylesheet" href="style.css">
+
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
+            "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"
+        }
+    }
+    </script>
 </head>
 
 <body>
-
     <header>
         <h1>SafeSteps</h1>
         <p>3D prikaz modela</p>
@@ -23,6 +28,6 @@
     </main>
 
     <script type="module" src="js/three-demo.js"></script>
-
 </body>
+
 </html>
