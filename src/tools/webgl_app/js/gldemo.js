@@ -23,6 +23,9 @@ let playing = false;
 let program;
 let positionBuffer;
 
+let modelProgram;
+let human = null;
+
 let projection = mat4.create();
 let view = mat4.create();
 
@@ -74,6 +77,37 @@ void main() {
 }
 `;
 
+// Shader za 3D modele (z osvetlitvijo)
+const modelVS = `#version 300 es
+in vec3 aPosition;
+in vec3 aNormal;
+
+uniform mat4 uMVP;
+uniform mat4 uModel;
+
+out vec3 vNormal;
+
+void main() {
+    vNormal = mat3(uModel) * aNormal;
+    gl_Position = uMVP * vec4(aPosition, 1.0);
+}
+`;
+
+const modelFS = `#version 300 es
+precision highp float;
+
+in vec3 vNormal;
+
+uniform vec4 uColor;
+
+out vec4 outColor;
+
+void main() {
+    float l = max(dot(normalize(vNormal), normalize(vec3(0.4, 0.3, 1.0))), 0.0);
+    outColor = vec4(uColor.rgb * (0.3 + 0.7 * l), uColor.a);
+}
+`;
+
 function createShader(type, source) {
     const shader = gl.createShader(type);
     gl.shaderSource(shader, source);
@@ -112,6 +146,21 @@ function createProgram() {
     gl.useProgram(program);
 
     positionBuffer = gl.createBuffer();
+
+    return true;
+}
+
+function createModelProgram() {
+    modelProgram = gl.createProgram();
+
+    gl.attachShader(modelProgram, createShader(gl.VERTEX_SHADER, modelVS));
+    gl.attachShader(modelProgram, createShader(gl.FRAGMENT_SHADER, modelFS));
+    gl.linkProgram(modelProgram);
+
+    if (!gl.getProgramParameter(modelProgram, gl.LINK_STATUS)) {
+        console.error(gl.getProgramInfoLog(modelProgram));
+        return false;
+    }
 
     return true;
 }
@@ -211,6 +260,130 @@ function drawGeometry(vertices, model, color, mode) {
     gl.drawArrays(mode, 0, vertices.length / 3);
 }
 
+// ---------------------------------------------------------------
+// 3D modeli (OBJ) in scena
+// ---------------------------------------------------------------
+
+async function loadOBJ(url) {
+    const response = await fetch(url);
+
+    if (!response.ok) {
+        throw new Error(url + " ni najden.");
+    }
+
+    const text = await response.text();
+    const pos = [];
+    const nor = [];
+    const data = [];
+
+    for (const line of text.split("\n")) {
+        const t = line.trim().split(/\s+/);
+
+        if (t[0] === "v") {
+            pos.push(t.slice(1, 4).map(Number));
+        } else if (t[0] === "vn") {
+            nor.push(t.slice(1, 4).map(Number));
+        } else if (t[0] === "f") {
+            const v = t.slice(1).map(s => s.split("/"));
+
+            // Triangulacija (fan), če je ploskev večkotnik
+            for (let i = 1; i < v.length - 1; i++) {
+                for (const f of [v[0], v[i], v[i + 1]]) {
+                    const normal = nor[f[2] - 1] || [0, 0, 1];
+                    data.push(...pos[f[0] - 1], ...normal);
+                }
+            }
+        }
+    }
+
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(
+        gl.ARRAY_BUFFER,
+        new Float32Array(data),
+        gl.STATIC_DRAW
+    );
+
+    const pLoc = gl.getAttribLocation(modelProgram, "aPosition");
+    const nLoc = gl.getAttribLocation(modelProgram, "aNormal");
+
+    gl.enableVertexAttribArray(pLoc);
+    gl.vertexAttribPointer(pLoc, 3, gl.FLOAT, false, 24, 0);
+
+    gl.enableVertexAttribArray(nLoc);
+    gl.vertexAttribPointer(nLoc, 3, gl.FLOAT, false, 24, 12);
+
+    gl.bindVertexArray(null);
+
+    return { vao, count: data.length / 6 };
+}
+
+function drawModel(model, matrix, color) {
+    const mvp = mat4.create();
+    mat4.multiply(mvp, projection, view);
+    mat4.multiply(mvp, mvp, matrix);
+
+    gl.useProgram(modelProgram);
+
+    gl.uniformMatrix4fv(
+        gl.getUniformLocation(modelProgram, "uMVP"), false, mvp
+    );
+    gl.uniformMatrix4fv(
+        gl.getUniformLocation(modelProgram, "uModel"), false, matrix
+    );
+    gl.uniform4fv(
+        gl.getUniformLocation(modelProgram, "uColor"), color
+    );
+
+    gl.bindVertexArray(model.vao);
+    gl.drawArrays(gl.TRIANGLES, 0, model.count);
+    gl.bindVertexArray(null);
+}
+
+// Položaji so v metrih. Prilagodi svoji poti.
+const sceneObjects = [
+    { file: "models/crossing.obj", pos: [0, 0, 0],   rotZ: 0,  color: [0.35, 0.35, 0.40, 1] },
+    { file: "models/bench.obj",    pos: [4, 2, 0],   rotZ: 90, color: [0.60, 0.40, 0.25, 1] },
+    { file: "models/bin.obj",      pos: [4, 3.5, 0], rotZ: 0,  color: [0.20, 0.50, 0.30, 1] }
+];
+
+async function loadScene() {
+    if (!createModelProgram()) return;
+
+    // Vsak model posebej, da manjkajoča datoteka ne ustavi ostalih
+    for (const o of sceneObjects) {
+        try {
+            o.model = await loadOBJ(o.file);
+        } catch (error) {
+            console.warn("Model ni naložen:", error.message);
+        }
+    }
+
+    try {
+        human = await loadOBJ("models/human.obj");
+    } catch (error) {
+        console.warn("Model ni naložen:", error.message);
+    }
+
+    render();
+}
+
+function drawScene() {
+    for (const o of sceneObjects) {
+        if (!o.model) continue;
+
+        const m = mat4.create();
+        mat4.translate(m, m, o.pos);
+        mat4.rotateZ(m, m, o.rotZ * Math.PI / 180);
+
+        drawModel(o.model, m, o.color);
+    }
+}
+
+// ---------------------------------------------------------------
+
 function drawGrid() {
     const vertices = [];
     const size = getSceneSize();
@@ -296,7 +469,7 @@ function drawCube() {
 
     const cubeSize = getSceneSize() * 0.04;
 
-    // Polna orientacija iz kvaterniona 
+    // Polna orientacija iz kvaterniona
     let q;
 
     if (p.q && p.q.length === 4) {
@@ -326,12 +499,20 @@ function drawCube() {
         cubeSize * 0.5
     ]);
 
-    drawGeometry(
-        cubeVertices,
-        model,
-        [0.65, 0.48, 0.90, 1],
-        gl.TRIANGLES
-    );
+    if (human) {
+        // Človek stoji pokonci, zavrten samo po yaw
+        const m = mat4.create();
+        mat4.translate(m, m, [p.x, p.y, z]);
+        mat4.rotateZ(m, m, p.yaw * Math.PI / 180);
+        drawModel(human, m, [0.65, 0.48, 0.90, 1]);
+    } else {
+        drawGeometry(
+            cubeVertices,
+            model,
+            [0.65, 0.48, 0.90, 1],
+            gl.TRIANGLES
+        );
+    }
 
     // Puščica naprej (+X telesa), zavrtena s kvaternionom.
     const fwd = vec3.fromValues(1, 0, 0);
@@ -395,6 +576,7 @@ function render() {
     if (points.length === 0) return;
 
     drawGrid();
+    drawScene();
     drawPath();
     drawCube();
 
@@ -477,6 +659,7 @@ if (!gl) {
     statusText.textContent = "WebGL 2 ni podprt v tem brskalniku.";
 } else if (createProgram()) {
     loadPath();
+    loadScene();
     animate();
 }
 
