@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 // scena
 const scene = new THREE.Scene();
@@ -17,7 +18,14 @@ container.appendChild(renderer.domElement);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 
-// kocka
+// svetloba (potrebna za 3D modele)
+scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+
+const sun = new THREE.DirectionalLight(0xffffff, 1.2);
+sun.position.set(5, -5, 10);
+scene.add(sun);
+
+// kocka (sledi poziciji in orientaciji senzorja)
 const geometry = new THREE.BoxGeometry(0.4, 0.4, 0.4);
 
 const material = new THREE.MeshBasicMaterial({
@@ -33,6 +41,68 @@ cube.add(new THREE.AxesHelper(0.5));
 
 // grid 
 let grid = null;
+
+// ---------------------------------------------------------------
+// 3D modeli (.glb iz Blenderja)
+// ---------------------------------------------------------------
+const gltfLoader = new GLTFLoader();
+
+function loadModel(url) {
+    return new Promise((resolve, reject) => {
+        gltfLoader.load(url, gltf => resolve(gltf.scene), undefined, reject);
+    });
+}
+
+// Položaji so v metrih. Prilagodi svoji poti.
+const sceneObjects = [
+    { file: "models/crossing.glb", pos: [0, 0, 0],   rotZ: 0,  scale: 1 },
+    { file: "models/bench.glb",    pos: [4, 2, 0],   rotZ: 90, scale: 1 },
+    { file: "models/bin.glb",      pos: [4, 3.5, 0], rotZ: 0,  scale: 1 }
+];
+
+// Človek (sledi poti). Blenderjev človek privzeto gleda v -Y,
+// pot pa gre naprej v +X, zato je zasuk 90°. Če gleda v stran, spremeni.
+const HUMAN_FILE = "models/human.glb";
+const HUMAN_YAW_OFFSET = Math.PI / 2;
+let human = null;
+
+async function loadScene() {
+    // Vsak model posebej, da manjkajoča datoteka ne ustavi ostalih
+    for (const o of sceneObjects) {
+        try {
+            const model = await loadModel(o.file);
+            model.position.set(o.pos[0], o.pos[1], o.pos[2]);
+            model.rotation.z = o.rotZ * Math.PI / 180;
+            model.scale.setScalar(o.scale);
+            scene.add(model);
+        } catch (error) {
+            console.warn("Model ni naložen:", o.file);
+        }
+    }
+
+    try {
+        human = await loadModel(HUMAN_FILE);
+        scene.add(human);
+
+        // kocka ostane (osi in ToF), samo telo kocke skrijemo
+        cube.material.visible = false;
+
+        if (points.length > 0) {
+            updateHuman(points[Math.max(0, currentIndex - 1)]);
+        }
+    } catch (error) {
+        console.warn("Model ni naložen:", HUMAN_FILE);
+    }
+}
+
+function updateHuman(p) {
+    if (!human) return;
+
+    human.position.set(p.x, p.y, p.z_abs ?? p.z);
+    human.rotation.set(0, 0, (p.yaw ?? 0) * Math.PI / 180 + HUMAN_YAW_OFFSET);
+}
+
+// ---------------------------------------------------------------
 
 // ToF tocke
 const MAX_TOF = 20000;
@@ -67,6 +137,7 @@ function fitScene() {
 function updateCube(p) {
     cube.position.set(p.x, p.y, p.z_abs ?? p.z);
     cube.quaternion.set(p.q[0], p.q[1], p.q[2], p.q[3]);
+    updateHuman(p);
 }
 
 const dummy = new THREE.Object3D();
@@ -104,4 +175,5 @@ function animate() {
     renderer.render(scene, camera);
 }
 
+loadScene();
 loadData().then(animate).catch(console.error);
