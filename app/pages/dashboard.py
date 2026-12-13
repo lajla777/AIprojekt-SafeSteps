@@ -24,7 +24,7 @@ def dashboard_page() -> None:
                 'text-base text-gray-500'
             )
 
-        with ui.grid(columns=4).classes('w-full gap-5'):
+        with ui.grid(columns=5).classes('w-full gap-5'):
             navigation_card(
                 'Mreža slik',
                 'Naloži sliko ali vklopi kamero za zaznavo objektov.',
@@ -45,6 +45,13 @@ def dashboard_page() -> None:
                 'settings_input_antenna',
                 '/live-tof',
                 'Odpri komunikacijo s STM32.',
+            )
+            navigation_card(
+                '3D prikaz',
+                'Poglej pot osebe, ovire in ToF točke v 3D prostoru.',
+                'view_in_ar',
+                '/viewer-3d',
+                'Odpri 3D prikaz poti.',
             )
             navigation_card(
                 'Nastavitve',
