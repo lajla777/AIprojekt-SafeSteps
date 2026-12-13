@@ -18,7 +18,7 @@ container.appendChild(renderer.domElement);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 
-// svetloba (potrebna za 3D modele)
+// svetloba za 3d modele
 scene.add(new THREE.AmbientLight(0xffffff, 0.6));
 
 const sun = new THREE.DirectionalLight(0xffffff, 1.2);
@@ -36,15 +36,11 @@ const cube = new THREE.Mesh(geometry, material);
 
 scene.add(cube);
 
-// osi
-cube.add(new THREE.AxesHelper(0.5));
+cube.add(new THREE.AxesHelper(0.5)); // osi
 
 // grid 
 let grid = null;
 
-// ---------------------------------------------------------------
-// 3D modeli (.glb iz Blenderja)
-// ---------------------------------------------------------------
 const gltfLoader = new GLTFLoader();
 
 function loadModel(url) {
@@ -53,21 +49,17 @@ function loadModel(url) {
     });
 }
 
-// Položaji so v metrih. Prilagodi svoji poti.
 const sceneObjects = [
-    { file: "models/crossing.glb", pos: [0, 0, 0],   rotZ: 0,  scale: 1 },
-    { file: "models/bench.glb",    pos: [4, 2, 0],   rotZ: 90, scale: 1 },
-    { file: "models/bin.glb",      pos: [4, 3.5, 0], rotZ: 0,  scale: 1 }
+    { file: "models/krizisce.glb", pos: [0, 0, 0],   rotZ: 0,  scale: 1 },
+    { file: "models/klopInKo.glb",    pos: [4, 2, 0],   rotZ: 90, scale: 1 },
+    //{ file: "models/kos.glb",      pos: [4, 3.5, 0], rotZ: 0,  scale: 1 } in klop ce bi razdelila posebi
 ];
 
-// Človek (sledi poti). Blenderjev človek privzeto gleda v -Y,
-// pot pa gre naprej v +X, zato je zasuk 90°. Če gleda v stran, spremeni.
-const HUMAN_FILE = "models/human.glb";
+const HUMAN_FILE = "models/oseba.glb"; //clovek ki gleda v -y ? pol v x
 const HUMAN_YAW_OFFSET = Math.PI / 2;
 let human = null;
 
 async function loadScene() {
-    // Vsak model posebej, da manjkajoča datoteka ne ustavi ostalih
     for (const o of sceneObjects) {
         try {
             const model = await loadModel(o.file);
@@ -84,7 +76,6 @@ async function loadScene() {
         human = await loadModel(HUMAN_FILE);
         scene.add(human);
 
-        // kocka ostane (osi in ToF), samo telo kocke skrijemo
         cube.material.visible = false;
 
         if (points.length > 0) {
@@ -101,8 +92,6 @@ function updateHuman(p) {
     human.position.set(p.x, p.y, p.z_abs ?? p.z);
     human.rotation.set(0, 0, (p.yaw ?? 0) * Math.PI / 180 + HUMAN_YAW_OFFSET);
 }
-
-// ---------------------------------------------------------------
 
 // ToF tocke
 const MAX_TOF = 20000;
