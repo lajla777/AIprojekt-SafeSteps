@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { connectMqtt } from "./comm.js";
 
 // scena
 const scene = new THREE.Scene();
@@ -51,7 +52,7 @@ function loadModel(url) {
 
 const sceneObjects = [
     { file: "models/krizisce.glb", pos: [0, 0, 0],   rotZ: 0,  scale: 1 },
-    { file: "models/klopInKo.glb",    pos: [4, 2, 0],   rotZ: 90, scale: 1 },
+    { file: "models/klopInKos.glb",    pos: [4, 2, 0],   rotZ: 90, scale: 1 },
     //{ file: "models/kos.glb",      pos: [4, 3.5, 0], rotZ: 0,  scale: 1 } in klop ce bi razdelila posebi
 ];
 
@@ -155,14 +156,23 @@ async function loadData() {
 
 function animate() {
     requestAnimationFrame(animate);
-    if (currentIndex < points.length) {
-        const point = points[currentIndex++];
-        updateCube(point);
-        addTofPoint(point);
-    }
+
+    // začasno izklopljeno, ker podatki zdaj prihajajo prek MQTT
+    // if (currentIndex < points.length) {
+    //     const point = points[currentIndex++];
+    //     updateCube(point);
+    //     addTofPoint(point);
+    // }
+
     controls.update();
     renderer.render(scene, camera);
 }
 
 loadScene();
 loadData().then(animate).catch(console.error);
+
+connectMqtt((p) => {
+    if (p.time === 0) tofMesh.count = 0;
+    updateCube(p);
+    addTofPoint(p);
+});
