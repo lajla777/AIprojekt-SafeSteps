@@ -188,6 +188,10 @@ def page_shell(title: str, show_sidebar: bool = True) -> None:
             b.props('flat align=left').classes('sidebar-button w-full justify-start text-white')
             hover_tts(b, 'Odpri komunikacijo s STM napravo.')
 
+            b = ui.button('3D prikaz', icon='view_in_ar', on_click=lambda: ui.navigate.to('/viewer-3d'))
+            b.props('flat align=left').classes('sidebar-button w-full justify-start text-white')
+            hover_tts(b, 'Odpri 3D prikaz poti.')
+
             b = ui.button('Nastavitve', icon='settings', on_click=lambda: ui.navigate.to('/settings'))
             b.props('flat align=left').classes('sidebar-button w-full justify-start text-white')
             hover_tts(b, 'Odpri nastavitve aplikacije.')

@@ -9,6 +9,7 @@ from pages.image_network import image_network_page
 from pages.live_tof import live_tof_page
 from pages.settings import settings_page
 from pages.tof_network import tof_network_page
+from pages.view_3d import viewer_3d_page
 
 app.on_startup(start_background_threads)
 
