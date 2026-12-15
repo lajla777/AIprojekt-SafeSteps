@@ -171,8 +171,20 @@ function animate() {
 loadScene();
 loadData().then(animate).catch(console.error);
 
+let zadnjePoslano = 0;
+
 connectMqtt((p) => {
     if (p.time === 0) tofMesh.count = 0;
     updateCube(p);
     addTofPoint(p);
-});
+
+    // poza osebe za stran NiceGUI (največ 5x na sekundo)
+    const zdaj = performance.now();
+    if (zdaj - zadnjePoslano > 200) {
+        zadnjePoslano = zdaj;
+        window.parent.postMessage(
+            { tip: 'poza', x: p.x, y: p.y, yaw: p.yaw ?? null },
+            '*'
+        );
+    }
+});;

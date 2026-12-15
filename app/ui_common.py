@@ -137,6 +137,11 @@ def add_styles() -> None:
                 font-size: 28px;
                 margin-right: 10px;
             }
+            .sidebar-toggle-row { display: flex; justify-content: flex-end; margin-bottom: 8px; }
+            .q-drawer--mini .sidebar-toggle-row { justify-content: center; }
+            .q-drawer--mini .sidebar-button .q-icon { margin-right: 0; }
+            .q-drawer--mini .sidebar-button .q-btn__content { justify-content: center; }
+            
             .pulse { animation: pulse 1.5s infinite; }
             @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.45} }
         </style>
@@ -152,9 +157,38 @@ def render_log(max_items: int = 18) -> None:
             )
 
 
+stanje_sidebara = {'mini': False}
+MENI = [
+    ('Mreža slik', 'photo_camera', '/image-network', 'Odpri stran za nevronsko mrežo slik.'),
+    ('Mreža ToF', 'grid_view', '/tof-network', 'Odpri stran za ToF mrežo.'),
+    ('Live ToF STM', 'settings_input_antenna', '/live-tof', 'Odpri komunikacijo s STM napravo.'),
+    ('3D Prikaz', '3d_rotation', '/3d', 'Odpri 3D prikaz'),
+    ('Nastavitve', 'settings', '/settings', 'Odpri nastavitve aplikacije.'),
+    
+]
+
+
 def page_shell(title: str, show_sidebar: bool = True) -> None:
     add_styles()
 
+    sidebar = {'drawer': None, 'toggle': None}
+    gumbi_menija = []
+
+    def uporabi_stanje() -> None:
+        mini = stanje_sidebara['mini']
+        if mini:
+            sidebar['drawer'].props(add='mini')
+        else:
+            sidebar['drawer'].props(remove='mini')
+        sidebar['toggle'].props(f"icon={'arrow_forward_ios' if mini else 'arrow_back_ios'}")
+        for gumb, besedilo in gumbi_menija:
+            gumb.set_text('' if mini else besedilo)
+
+
+    def preklopi_sidebar() -> None:
+        stanje_sidebara['mini'] = not stanje_sidebara['mini']
+        uporabi_stanje()
+        
     with ui.header().classes('items-center justify-between bg-white text-gray-900 border-b border-gray-200 h-20 px-5'):
         with ui.row().classes('items-center gap-3 cursor-pointer').on('click', lambda: ui.navigate.to('/')) as brand:
             ui.icon('blind', size='35px').style('color: #c8008c')
@@ -175,19 +209,17 @@ def page_shell(title: str, show_sidebar: bool = True) -> None:
             ui.timer(1.0, refresh_header)
 
     if show_sidebar:
-        with ui.left_drawer(value=True).classes('bg-[#40002f] text-white'):
-            b = ui.button('Mreža slik', icon='photo_camera', on_click=lambda: ui.navigate.to('/image-network'))
-            b.props('flat align=left').classes('sidebar-button w-full justify-start text-white')
-            hover_tts(b, 'Odpri stran za nevronsko mrežo slik.')
+        with ui.left_drawer(value=True).props('mini-width=96').classes('bg-[#40002f] text-white') as drawer:
+            sidebar['drawer'] = drawer
 
-            b = ui.button('Mreža ToF', icon='grid_view', on_click=lambda: ui.navigate.to('/tof-network'))
-            b.props('flat align=left').classes('sidebar-button w-full justify-start text-white')
-            hover_tts(b, 'Odpri stran za ToF mrežo.')
+            # gumb za zlaganje na vrhu sidebara
+            with ui.row().classes('sidebar-toggle-row w-full'):
+                sidebar['toggle'] = ui.button(on_click=preklopi_sidebar).props('flat round').classes('text-white')
 
-            b = ui.button('Live ToF STM', icon='settings_input_antenna', on_click=lambda: ui.navigate.to('/live-tof'))
-            b.props('flat align=left').classes('sidebar-button w-full justify-start text-white')
-            hover_tts(b, 'Odpri komunikacijo s STM napravo.')
+            for besedilo, ikona, pot, opis in MENI:
+                b = ui.button(besedilo, icon=ikona, on_click=lambda p=pot: ui.navigate.to(p))
+                b.props('flat align=left').classes('sidebar-button w-full justify-start text-white')
+                hover_tts(b, opis)
+                gumbi_menija.append((b, besedilo))
 
-            b = ui.button('Nastavitve', icon='settings', on_click=lambda: ui.navigate.to('/settings'))
-            b.props('flat align=left').classes('sidebar-button w-full justify-start text-white')
-            hover_tts(b, 'Odpri nastavitve aplikacije.')
+        uporabi_stanje()

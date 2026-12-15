@@ -26,8 +26,8 @@ def settings_page() -> None:
             hover_tts(save, 'Shrani nastavitve aplikacije.')
 
         with ui.row().classes('w-full gap-5 items-start'):
-            with ui.column().classes('w-[430px] gap-5 shrink-0'):
-                with ui.column().classes('metric-card w-full gap-4'):
+            with ui.column().classes('w-full gap-5 items-stretch no-wrap'):
+                with ui.column().classes('metric-card flex-1 min-w-0 gap-4'):
                     ui.label('STM32 povezava').classes('settings-title')
                     ui.label('Live zajem prek serial COM porta.').classes('settings-help')
 
@@ -52,7 +52,7 @@ def settings_page() -> None:
                             ui.label('PID').classes('settings-field-label')
                             pid_input = ui.input(value=config.stm32_pid).props('dense').classes('w-full')
 
-                with ui.column().classes('metric-card w-full gap-4'):
+                with ui.column().classes('metric-card flex-1 min-w-0 gap-4'):
                     ui.label('TTS govor').classes('settings-title')
                     ui.label('Piper govor za hover gumbe, rezultate in opozorila.').classes('settings-help')
                     tts_enabled = ui.switch('TTS enabled', value=config.tts_enabled).classes('settings-controls')
@@ -61,7 +61,7 @@ def settings_page() -> None:
                         tts_model_input = ui.input(value=config.tts_model).props('dense').classes('w-full')
                     ui.label(Path(config.tts_model).name).classes('settings-help truncate')
 
-            with ui.column().classes('flex-1 min-w-[760px] gap-5'):
+            with ui.column().classes('w-full gap-5'):
                 with ui.column().classes('metric-card w-full gap-4'):
                     ui.label('Modeli').classes('settings-title')
                     ui.label('Poti se samodejno najdejo iz projekta, ročno jih spremeni samo pri testiranju.').classes(

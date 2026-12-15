@@ -47,10 +47,15 @@ def dashboard_page() -> None:
                 'Odpri komunikacijo s STM32.',
             )
             navigation_card(
-                'Nastavitve',
-                'Uredi pragove, TTS in osnovne nastavitve aplikacije.',
-                'settings',
-                '/settings',
-                'Odpri nastavitve aplikacije.',
+                '3D Prikaz',
+                'Poglej pot in ToF točke v 3D prikazu.',
+                '3d_rotation',
+                '/3d',
+                'Odpri 3D prikaz.',
             )
+
+        with ui.page_sticky(position='bottom-right', x_offset=24, y_offset=24):
+            gumb_nastavitve = ui.button('Nastavitve', icon='settings', on_click=lambda: ui.navigate.to('/settings'))
+            gumb_nastavitve.props('unelevated').classes('px-6 py-3 text-lg text-white bg-[#c8008c] hover:bg-[#a60073] rounded-lg').style('background-color: #40002f !important')
+            hover_tts(gumb_nastavitve, 'Odpri nastavitve aplikacije.')
 
