@@ -64,10 +64,13 @@ def viewer_3d_page() -> None:
                     ui.label('Kamera').classes(NASLOV)
                     with ui.row().classes('w-full gap-2'):
                         b = ui.button('Prosto', icon='threesixty', on_click=lambda: kamera('prosto'))
+                        b.style('background-color: #6b006b !important; color: white !important')
                         hover_tts(b, 'Prosti pogled.')
                         b = ui.button('Zgoraj', icon='map', on_click=lambda: kamera('zgoraj'))
+                        b.style('background-color: #6b006b !important; color: white !important')
                         hover_tts(b, 'Pogled od zgoraj.')
                         b = ui.button('Sledi', icon='directions_walk', on_click=lambda: kamera('sledi'))
+                        b.style('background-color: #6b006b !important; color: white !important')
                         hover_tts(b, 'Kamera sledi osebi.')
 
     # poza osebe prihaja iz viewerja (MQTT teče v brskalniku)

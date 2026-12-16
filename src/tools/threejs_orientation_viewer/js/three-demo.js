@@ -356,9 +356,9 @@ function fitScene() {
     points.forEach(p => box.expandByPoint(new THREE.Vector3(p.x, p.y, p.z_abs ?? p.z)));
     const size = box.getSize(new THREE.Vector3());
     const center = box.getCenter(new THREE.Vector3());
+    const span = Math.max(size.x, size.y, 5);
     sceneCenter.set(center.x, center.y, 0);
     sceneSpan = span;
-    const span = Math.max(size.x, size.y, 5);
 
     grid = new THREE.GridHelper(Math.ceil(span * 1.5), Math.ceil(span * 1.5), 0x777799, 0x47475f);
     grid.rotation.x = Math.PI / 2;
