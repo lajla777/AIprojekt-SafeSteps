@@ -346,6 +346,7 @@ const tofMesh = new THREE.InstancedMesh(
     MAX_TOF
 );
 tofMesh.count = 0;
+tofMesh.frustumCulled = false;
 scene.add(tofMesh);
 
 let points = [];
@@ -443,7 +444,7 @@ function animate() {
     // }
 
     if (followHuman && human) {
-        const d = human.position.clone().sub(controls.target);
+        const d = human.position.clone().sub(controls.target).multiplyScalar(0.1);
         camera.position.add(d);
         controls.target.add(d);
     }
