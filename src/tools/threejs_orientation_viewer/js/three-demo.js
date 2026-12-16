@@ -51,8 +51,8 @@ function loadModel(url) {
 }
 
 const sceneObjects = [
-    { file: "models/krizisce.glb", pos: [0, 0, 0],   rotZ: 0,  scale: 1, title: "Križišče", text: "Prehod za pešce in cesta."  },
-    { file: "models/klopInKos3.glb",    pos: [10, 2, 0],   rotZ: 90, scale: 1, title: "Klop in koš", text: "Ovira ob poti pešca."},
+    { file: "models/krizisce.glb", pos: [13.75, 5.25, -0.15],   rotZ: -90,  scale: 1, title: "Križišče", text: "Prehod za pešce in cesta."  },
+    { file: "models/klopInKos3.glb",    pos: [10, 0, 0],   rotZ: 0, scale: 1, title: "Klop in koš", text: "Ovira ob poti pešca."},
     //{ file: "models/kos.glb",      pos: [4, 3.5, 0], rotZ: 0,  scale: 1 } in klop ce bi razdelila posebi
 ];
 
@@ -507,3 +507,22 @@ connectMqtt((p) => {
         );
     }
 });
+
+/*
+// ZAČASNO: premikanje izbranega modela s tipkami
+// Uporabi za premikanje objektov v prostoru
+// Odpri index.html v brskalniku in pritisni tipke w/a/s/d/q/e, da premikaš izbran objekt -> v console.log so koordinate
+window.addEventListener("keydown", (e) => {
+    if (!selected || selected === human) return;
+    const korak = 0.25;
+    if (e.key === "w") selected.position.y += korak;
+    if (e.key === "s") selected.position.y -= korak;
+    if (e.key === "a") selected.position.x -= korak;
+    if (e.key === "d") selected.position.x += korak;
+    if (e.key === "q") selected.rotation.z += Math.PI / 12;   // 15°
+    if (e.key === "e") selected.rotation.z -= Math.PI / 12;
+    console.log(selected.userData.info.title,
+        "pos:", [selected.position.x, selected.position.y, selected.position.z],
+        "rotZ:", Math.round(selected.rotation.z * 180 / Math.PI));
+});
+*/

@@ -13,7 +13,7 @@ DATA_PATH = Path(__file__).resolve().parent / "threejs_orientation_viewer" / "pa
 
 # koordinate prepisane iz sceneObjects v three-demo.js (pos[0], pos[1])
 OVIRE = [
-    {"x": 10.0, "y": 2.0, "r": 0.9},   # klopInKos3.glb
+    {"x": 10.0, "y": 0.0, "r": 0.9},   # klopInKos3.glb
 ]
 TOCKE = [
     {"label": "crosswalk",     "text": "Prehod za pešce", "x": 0.0, "y": 0.0},  # popravi - glej oseba v 3d prikazu
