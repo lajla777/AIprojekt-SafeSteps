@@ -46,36 +46,178 @@ const gltfLoader = new GLTFLoader();
 
 function loadModel(url) {
     return new Promise((resolve, reject) => {
-        gltfLoader.load(url, gltf => resolve(gltf.scene), undefined, reject);
+        gltfLoader.load(url, gltf => resolve(gltf), undefined, reject);
     });
 }
 
 const sceneObjects = [
-    { file: "models/krizisce.glb", pos: [0, 0, 0],   rotZ: 0,  scale: 1 },
-    { file: "models/klopInKos.glb",    pos: [4, 2, 0],   rotZ: 90, scale: 1 },
+    { file: "models/krizisce.glb", pos: [0, 0, 0],   rotZ: 0,  scale: 1, title: "Križišče", text: "Prehod za pešce in cesta."  },
+    { file: "models/klopInKos3.glb",    pos: [10, 2, 0],   rotZ: 90, scale: 1, title: "Klop in koš", text: "Ovira ob poti pešca."},
     //{ file: "models/kos.glb",      pos: [4, 3.5, 0], rotZ: 0,  scale: 1 } in klop ce bi razdelila posebi
 ];
 
 const HUMAN_FILE = "models/oseba.glb"; //clovek ki gleda v -y ? pol v x
-const HUMAN_YAW_OFFSET = Math.PI / 2;
+const HUMAN_YAW_OFFSET = 0;
 let human = null;
+
+let mixer = null;
+let walkAction = null
+let prevPoint = null;
+let speed = 0;     
+let speedSmooth = 0;
+let yawRate = 0;   
+
+let bodyYaw = 0;         
+let firstPoint = null;
+let walkHeading = null;
+let caneBone = null;
+let caneYaw = 0;
+let caneYawSmooth = 0;
+
+const clock = new THREE.Clock();
+
+
+// INTERAKCIJA S 3D MODELU
+const raycaster = new THREE.Raycaster();
+const mouse = new THREE.Vector2();
+const clickable = [];
+
+let hovered = null;
+let selected = null;
+let followHuman = false;
+
+if (getComputedStyle(container).position === "static") {
+    container.style.position = "relative";
+}
+
+const panel = document.createElement("div");
+panel.style.cssText =
+    "position:absolute;top:12px;left:12px;max-width:260px;padding:10px 14px;" +
+    "background:rgba(20,20,35,0.92);color:#eee;font:14px sans-serif;" +
+    "border:1px solid #6c6c99;border-radius:8px;display:none;";
+container.appendChild(panel);
+
+function makeInteractive(root, title, text) {
+    root.userData.info = { title, text };
+    root.traverse(o => {
+        if (o.isMesh) {
+            o.material = Array.isArray(o.material)
+                ? o.map(m => m.clone())
+                : o.material.clone();
+        }
+    });
+    clickable.push(root);
+}
+
+function setHighlight(root, on) {
+    if (!root) return;
+    root.traverse(o => {
+        if (!o.isMesh) return;
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        mats.forEach(m => {
+            if (m.emissive) m.emissive.setHex(on ? 0x444444 : 0x000000);
+        });
+    });
+}
+
+function pick(event) {
+    const rect = renderer.domElement.getBoundingClientRect();
+    mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+    mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+
+    raycaster.setFromCamera(mouse, camera);
+    const hits = raycaster.intersectObjects(clickable, true);
+    if (hits.length === 0) return null;
+
+    let obj = hits[0].object;
+    while (obj && !obj.userData.info) obj = obj.parent;
+    return obj;
+}
+
+function select(root) {
+    if (selected && selected !== hovered) setHighlight(selected, false);
+    selected = root;
+    if (selected) setHighlight(selected, true);
+    followHuman = selected !== null && selected === human;
+    updatePanel();
+}
+
+function updatePanel() {
+    if (!selected) {
+        panel.style.display = "none";
+        return;
+    }
+
+    const { title, text } = selected.userData.info;
+    let html = `<b>${title}</b><br>${text}`;
+
+    if (human && selected !== human) {
+        const c = new THREE.Box3().setFromObject(selected).getCenter(new THREE.Vector3());
+        const d = Math.hypot(c.x - human.position.x, c.y - human.position.y);
+        html += `<br><br>Razdalja do osebe: <b>${d.toFixed(2)} m</b>`;
+    }
+    if (selected === human) html += "<br><br>Kamera sledi osebi.";
+
+    panel.innerHTML = html;
+    panel.style.display = "block";
+}
+
+renderer.domElement.addEventListener("pointermove", (event) => {
+    const root = pick(event);
+    if (root !== hovered) {
+        if (hovered && hovered !== selected) setHighlight(hovered, false);
+        hovered = root;
+        if (hovered) setHighlight(hovered, true);
+    }
+    renderer.domElement.style.cursor = hovered ? "pointer" : "default";
+});
+
+let downX = 0, downY = 0;
+renderer.domElement.addEventListener("pointerdown", (event) => {
+    downX = event.clientX;
+    downY = event.clientY;
+});
+renderer.domElement.addEventListener("pointerup", (event) => {
+    if (Math.hypot(event.clientX - downX, event.clientY - downY) > 5) return;
+    select(pick(event));
+});
 
 async function loadScene() {
     for (const o of sceneObjects) {
         try {
-            const model = await loadModel(o.file);
+            const model = (await loadModel(o.file)).scene;
             model.position.set(o.pos[0], o.pos[1], o.pos[2]);
             model.rotation.z = o.rotZ * Math.PI / 180;
             model.scale.setScalar(o.scale);
             scene.add(model);
+            makeInteractive(model, o.title, o.text);
         } catch (error) {
-            console.warn("Model ni naložen:", o.file);
+            console.warn("Model ni naložen:", o.file, error);
         }
     }
 
     try {
-        human = await loadModel(HUMAN_FILE);
+        const gltf = await loadModel(HUMAN_FILE);
+        console.log("clips:", gltf.animations?.map(a => a.name));
+        const body = gltf.scene;
+        body.rotation.x = Math.PI / 2;      // pokonci 
+        human = new THREE.Group();
+        human.add(body);
+        makeInteractive(human, "Oseba", "To je oseba.");
         scene.add(human);
+
+        caneBone = body.getObjectByName("arm_lower_r");
+        console.log("caneBone:", caneBone);
+
+        mixer = new THREE.AnimationMixer(body);
+
+        const walkingClip = THREE.AnimationClip.findByName(
+            gltf.animations, "walking"
+        );
+
+        walkAction = mixer.clipAction(walkingClip);
+        walkAction.play();
+        walkAction.setEffectiveWeight(0);
 
         cube.material.visible = false;
 
@@ -83,15 +225,46 @@ async function loadScene() {
             updateHuman(points[Math.max(0, currentIndex - 1)]);
         }
     } catch (error) {
-        console.warn("Model ni naložen:", HUMAN_FILE);
+        console.warn("Model ni naložen:", HUMAN_FILE, error);
     }
 }
 
 function updateHuman(p) {
     if (!human) return;
 
-    human.position.set(p.x, p.y, p.z_abs ?? p.z);
-    human.rotation.set(0, 0, (p.yaw ?? 0) * Math.PI / 180 + HUMAN_YAW_OFFSET);
+    const x = p.x, y = p.y, z = p.z_abs ?? p.z;
+    human.position.set(x, y, 0);
+
+    if (prevPoint && prevPoint !== p) {
+        const dx = x - prevPoint.x;
+        const dy = y - prevPoint.y;
+        speed = Math.hypot(dx, dy);
+        speedSmooth += (speed - speedSmooth) * 0.05;  
+
+        if (!firstPoint) firstPoint = p;
+            const tx = x - firstPoint.x, ty = y - firstPoint.y;
+            if (Math.hypot(tx, ty) > 0.5) {                     
+                const target = Math.atan2(ty, tx) + HUMAN_YAW_OFFSET;
+                if (walkHeading === null) {
+                    walkHeading = target;
+                    bodyYaw = target;
+                } else {
+                    let diff = target - walkHeading;
+                    diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+                    walkHeading += diff * 0.01;                  
+                    bodyYaw = walkHeading;
+                }
+        }
+
+        let dyaw = (p.yaw ?? 0) - (prevPoint.yaw ?? 0);
+        dyaw = ((dyaw + 540) % 360) - 180;
+        yawRate = Math.abs(dyaw);
+    }
+
+    human.rotation.set(0, 0, bodyYaw);
+
+    caneYaw = (p.yaw ?? 0) * Math.PI / 180;
+    prevPoint = p;
 }
 
 // ToF tocke
@@ -163,6 +336,45 @@ function animate() {
     //     updateCube(point);
     //     addTofPoint(point);
     // }
+
+    if (followHuman && human) {
+        const d = human.position.clone().sub(controls.target);
+        camera.position.add(d);
+        controls.target.add(d);
+    }
+    if (selected) updatePanel();
+
+    if (mixer) {
+        const dt = clock.getDelta();
+        const walking = speedSmooth > 0.002;
+
+        walkAction.setEffectiveWeight(
+            THREE.MathUtils.lerp(walkAction.getEffectiveWeight(), walking ? 1 : 0, 0.1));
+        walkAction.timeScale = THREE.MathUtils.clamp(speedSmooth / 0.005, 0.7, 1.5);
+
+
+        mixer.update(dt);
+
+        if (caneBone) {
+            const direction = new THREE.Vector3(
+                Math.cos(caneYaw),
+                Math.sin(caneYaw),
+                0
+            );
+
+            const parentQuaternion = new THREE.Quaternion();
+            caneBone.parent.getWorldQuaternion(parentQuaternion);
+
+            direction.applyQuaternion(parentQuaternion.invert());
+
+            const targetAngle = Math.atan2(direction.y, direction.x);
+
+            let diff = targetAngle - caneBone.rotation.z;
+            diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+
+            caneBone.rotation.z += diff * 0.15;
+        }
+    }
 
     controls.update();
     renderer.render(scene, camera);
