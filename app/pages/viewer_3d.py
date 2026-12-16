@@ -2,7 +2,8 @@ from pathlib import Path
 
 from nicegui import app, ui
 
-from ui_common import dist_zone, page_shell
+from ui_common import dist_zone, hover_tts, page_shell #extra
+
 from mqtt_client import sim
 
 POT_SKOK_RESET = 5.0   # m; večji skok med pozama pomeni, da se je posnetek začel znova
@@ -18,6 +19,12 @@ app.add_static_files('/viewer', MAPA_VIEWER)
 @ui.page('/3d')
 def viewer_3d_page() -> None:
     page_shell('3D prikaz')
+
+    def kamera(nacin: str) -> None:
+        ui.run_javascript(
+            "document.querySelector('iframe').contentWindow."
+            f"postMessage({{tip: 'kamera', nacin: '{nacin}'}}, '*')"
+        )
 
     with ui.column().classes('w-full p-5 gap-4'):
         ui.label('3D prikaz poti').classes('page-title')
@@ -51,6 +58,17 @@ def viewer_3d_page() -> None:
                     poza_pozicija = ui.label('x: -   y: -')
                     poza_yaw = ui.label('Yaw: -')
                     poza_pot = ui.label('Pot: -')
+
+                # 4. Gumbi za spreminjanje pogleda kamere
+                with ui.column().classes('metric-card w-full gap-2'):
+                    ui.label('Kamera').classes(NASLOV)
+                    with ui.row().classes('w-full gap-2'):
+                        b = ui.button('Prosto', icon='threesixty', on_click=lambda: kamera('prosto'))
+                        hover_tts(b, 'Prosti pogled.')
+                        b = ui.button('Zgoraj', icon='map', on_click=lambda: kamera('zgoraj'))
+                        hover_tts(b, 'Pogled od zgoraj.')
+                        b = ui.button('Sledi', icon='directions_walk', on_click=lambda: kamera('sledi'))
+                        hover_tts(b, 'Kamera sledi osebi.')
 
     # poza osebe prihaja iz viewerja (MQTT teče v brskalniku)
     poza = {'x': None, 'y': None, 'yaw': None, 'pot': 0.0, 'i': None}

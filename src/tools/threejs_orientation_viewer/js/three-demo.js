@@ -157,7 +157,8 @@ function updatePanel() {
         const d = Math.hypot(c.x - human.position.x, c.y - human.position.y);
         html += `<br><br>Razdalja do osebe: <b>${d.toFixed(2)} m</b>`;
     }
-    if (selected === human) html += "<br><br>Kamera sledi osebi.";
+    //if (selected === human) html += "<br><br>Kamera sledi osebi.";
+    if (selected === human && followHuman) html += "<br><br>Kamera sledi osebi.";
 
     panel.innerHTML = html;
     panel.style.display = "block";
@@ -181,6 +182,32 @@ renderer.domElement.addEventListener("pointerdown", (event) => {
 renderer.domElement.addEventListener("pointerup", (event) => {
     if (Math.hypot(event.clientX - downX, event.clientY - downY) > 5) return;
     select(pick(event));
+});
+
+// kamera oz. pozicija kje gledamo
+const sceneCenter = new THREE.Vector3();
+let sceneSpan = 10;
+
+function setCameraMode(mode) {
+    if (mode === "zgoraj") {
+        followHuman = false;
+        controls.target.copy(sceneCenter);
+        camera.position.set(sceneCenter.x, sceneCenter.y - 0.01, sceneSpan * 1.1);
+    } else if (mode === "sledi") {
+        if (!human) return;
+        followHuman = true;
+        controls.target.copy(human.position);
+        camera.position.copy(human.position).add(new THREE.Vector3(5, -5, 3.5));
+    } else {//prosto
+        followHuman = false;
+        controls.target.copy(sceneCenter);
+        camera.position.set(sceneCenter.x + sceneSpan, sceneCenter.y - sceneSpan, sceneSpan);
+    }
+    controls.update();
+}
+
+window.addEventListener("message", (e) => {
+    if (e.data && e.data.tip === "kamera") setCameraMode(e.data.nacin);
 });
 
 async function loadScene() {
@@ -329,6 +356,8 @@ function fitScene() {
     points.forEach(p => box.expandByPoint(new THREE.Vector3(p.x, p.y, p.z_abs ?? p.z)));
     const size = box.getSize(new THREE.Vector3());
     const center = box.getCenter(new THREE.Vector3());
+    sceneCenter.set(center.x, center.y, 0);
+    sceneSpan = span;
     const span = Math.max(size.x, size.y, 5);
 
     grid = new THREE.GridHelper(Math.ceil(span * 1.5), Math.ceil(span * 1.5), 0x777799, 0x47475f);
