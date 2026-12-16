@@ -61,18 +61,19 @@ const HUMAN_YAW_OFFSET = 0;
 let human = null;
 
 let mixer = null;
-let walkAction = null
+let walkAction = null;
 let prevPoint = null;
-let speed = 0;     
+let speed = 0;
 let speedSmooth = 0;
-let yawRate = 0;   
 
-let bodyYaw = 0;         
-let firstPoint = null;
-let walkHeading = null;
+let bodyYaw = 0;
 let caneBone = null;
-let caneYaw = 0;
+let caneBaseQuaternion = null;
+let caneBoneAnimated = false;
+let sensorYaw = null;
 let caneYawSmooth = 0;
+const CANE_YAW_OFFSET = 0;      
+const CANE_YAW_SIGN = 1;
 
 const clock = new THREE.Clock();
 
@@ -102,7 +103,7 @@ function makeInteractive(root, title, text) {
     root.traverse(o => {
         if (o.isMesh) {
             o.material = Array.isArray(o.material)
-                ? o.map(m => m.clone())
+                ? o.material.map(m => m.clone())
                 : o.material.clone();
         }
     });
@@ -200,14 +201,17 @@ async function loadScene() {
         const gltf = await loadModel(HUMAN_FILE);
         console.log("clips:", gltf.animations?.map(a => a.name));
         const body = gltf.scene;
-        body.rotation.x = Math.PI / 2;      // pokonci 
+        body.rotation.x = Math.PI / 2;      // pokonci
         human = new THREE.Group();
         human.add(body);
         makeInteractive(human, "Oseba", "To je oseba.");
         scene.add(human);
 
-        caneBone = body.getObjectByName("arm_lower_r");
+        caneBone = body.getObjectByName("palm_pointer_r");
         console.log("caneBone:", caneBone);
+        if (!caneBone) {
+            console.warn("Kost palm_pointer_r ni bila najdena!");
+        }
 
         mixer = new THREE.AnimationMixer(body);
 
@@ -215,9 +219,13 @@ async function loadScene() {
             gltf.animations, "walking"
         );
 
-        walkAction = mixer.clipAction(walkingClip);
-        walkAction.play();
-        walkAction.setEffectiveWeight(0);
+        if (walkingClip) {
+            walkAction = mixer.clipAction(walkingClip);
+            walkAction.play();
+            walkAction.setEffectiveWeight(0);
+        } else {
+            console.warn("Animacija walking ni bila najdena!");
+        }
 
         cube.material.visible = false;
 
@@ -232,39 +240,75 @@ async function loadScene() {
 function updateHuman(p) {
     if (!human) return;
 
-    const x = p.x, y = p.y, z = p.z_abs ?? p.z;
+    const x = p.x;
+    const y = p.y;
     human.position.set(x, y, 0);
 
     if (prevPoint && prevPoint !== p) {
         const dx = x - prevPoint.x;
         const dy = y - prevPoint.y;
-        speed = Math.hypot(dx, dy);
-        speedSmooth += (speed - speedSmooth) * 0.05;  
+        const dt = p.time - prevPoint.time;
 
-        if (!firstPoint) firstPoint = p;
-            const tx = x - firstPoint.x, ty = y - firstPoint.y;
-            if (Math.hypot(tx, ty) > 0.5) {                     
-                const target = Math.atan2(ty, tx) + HUMAN_YAW_OFFSET;
-                if (walkHeading === null) {
-                    walkHeading = target;
-                    bodyYaw = target;
-                } else {
-                    let diff = target - walkHeading;
-                    diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-                    walkHeading += diff * 0.01;                  
-                    bodyYaw = walkHeading;
-                }
+        if (dt > 0) {
+            speed = Math.hypot(dx, dy) / dt;
+            speedSmooth += (speed - speedSmooth) * 0.2;
         }
 
-        let dyaw = (p.yaw ?? 0) - (prevPoint.yaw ?? 0);
-        dyaw = ((dyaw + 540) % 360) - 180;
-        yawRate = Math.abs(dyaw);
+        const distance = Math.hypot(dx, dy);
+
+        if (distance > 0.0001) {
+            const target = Math.atan2(dy, dx) + HUMAN_YAW_OFFSET;
+            let diff = target - bodyYaw;
+            diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+            bodyYaw += diff * 0.2;
+        }
+    }
+    if (p.yaw != null) {
+        sensorYaw = p.yaw * Math.PI / 180;
     }
 
     human.rotation.set(0, 0, bodyYaw);
-
-    caneYaw = (p.yaw ?? 0) * Math.PI / 180;
     prevPoint = p;
+}
+function updateCane(dt) {
+    if (!caneBone || !caneBone.parent) return;
+
+    let target = 0;
+    if (sensorYaw !== null) {
+        target = CANE_YAW_SIGN * (sensorYaw - bodyYaw) + CANE_YAW_OFFSET;
+        target = Math.atan2(Math.sin(target), Math.cos(target));   // [-π, π]
+
+        const maxAngle = THREE.MathUtils.degToRad(45);
+        target = THREE.MathUtils.clamp(target, -maxAngle, maxAngle);
+    }
+
+    caneYawSmooth = THREE.MathUtils.damp(caneYawSmooth, target, 7, dt);
+
+    if (!caneBoneAnimated && caneBaseQuaternion) {
+        caneBone.quaternion.copy(caneBaseQuaternion);
+    }
+
+    caneBone.parent.updateWorldMatrix(true, false);
+    caneBone.updateWorldMatrix(true, false);
+
+    const parentQuaternion = new THREE.Quaternion();
+    const boneWorldQuaternion = new THREE.Quaternion();
+
+    caneBone.parent.getWorldQuaternion(parentQuaternion);
+    caneBone.getWorldQuaternion(boneWorldQuaternion);
+
+    const yawRotation = new THREE.Quaternion().setFromAxisAngle(
+        new THREE.Vector3(0, 0, 1),
+        caneYawSmooth
+    );
+
+    const targetWorldQuaternion = yawRotation.multiply(boneWorldQuaternion);
+
+    const targetLocalQuaternion = parentQuaternion
+        .invert()
+        .multiply(targetWorldQuaternion);
+
+    caneBone.quaternion.copy(targetLocalQuaternion);
 }
 
 // ToF tocke
@@ -304,15 +348,47 @@ function updateCube(p) {
 }
 
 const dummy = new THREE.Object3D();
-const TOF_DIR = new THREE.Vector3(0, 0, -1);
+const TOF_FALLBACK_HEIGHT = 0.95;  
+const TOF_PITCH_DEG = 0;           
+const TOF_MIN = 0.02;             
+const TOF_MAX = 4.0;             
+const SHOW_TOF_SENSOR = true;    
+
+const tofSensorMarker = new THREE.Mesh(
+    new THREE.SphereGeometry(0.04, 12, 12),
+    new THREE.MeshBasicMaterial({ color: 0xffaa00 })
+);
+tofSensorMarker.visible = false;
+scene.add(tofSensorMarker);
+
+const tofOrigin = new THREE.Vector3();
+const tofDir = new THREE.Vector3();
+
+function getTofOrigin(out) {
+    if (caneBone) {
+        caneBone.getWorldPosition(out);
+    } else if (human) {
+        out.set(human.position.x, human.position.y, TOF_FALLBACK_HEIGHT);
+    } else {
+        out.set(cube.position.x, cube.position.y, TOF_FALLBACK_HEIGHT);
+    }
+    return out;
+}
 
 function addTofPoint(p) {
-    if (p.tof_distance_m == null || tofMesh.count >= MAX_TOF) return;
+    const d = p.tof_distance_m;
+    if (d == null || d < TOF_MIN || d > TOF_MAX || tofMesh.count >= MAX_TOF) return;
 
-    const dir = TOF_DIR.clone().applyQuaternion(cube.quaternion);
-    const pos = cube.position.clone().addScaledVector(dir, p.tof_distance_m);
+    const yaw = p.yaw != null ? p.yaw * Math.PI / 180 : bodyYaw;
+    const pitch = THREE.MathUtils.degToRad(TOF_PITCH_DEG);
+    tofDir.set(
+        Math.cos(pitch) * Math.cos(yaw),
+        Math.cos(pitch) * Math.sin(yaw),
+        Math.sin(pitch)
+    );
 
-    dummy.position.copy(pos);
+    getTofOrigin(tofOrigin);
+    dummy.position.copy(tofOrigin).addScaledVector(tofDir, d);
     dummy.updateMatrix();
     tofMesh.setMatrixAt(tofMesh.count++, dummy.matrix);
     tofMesh.instanceMatrix.needsUpdate = true;
@@ -346,34 +422,29 @@ function animate() {
 
     if (mixer) {
         const dt = clock.getDelta();
-        const walking = speedSmooth > 0.002;
+        if (walkAction) {
+            const walking = speedSmooth > 0.08;
 
-        walkAction.setEffectiveWeight(
-            THREE.MathUtils.lerp(walkAction.getEffectiveWeight(), walking ? 1 : 0, 0.1));
-        walkAction.timeScale = THREE.MathUtils.clamp(speedSmooth / 0.005, 0.7, 1.5);
-
-
-        mixer.update(dt);
-
-        if (caneBone) {
-            const direction = new THREE.Vector3(
-                Math.cos(caneYaw),
-                Math.sin(caneYaw),
-                0
+            walkAction.setEffectiveWeight(
+                THREE.MathUtils.lerp(
+                    walkAction.getEffectiveWeight(),
+                    walking ? 1 : 0,
+                    0.12
+                )
             );
 
-            const parentQuaternion = new THREE.Quaternion();
-            caneBone.parent.getWorldQuaternion(parentQuaternion);
-
-            direction.applyQuaternion(parentQuaternion.invert());
-
-            const targetAngle = Math.atan2(direction.y, direction.x);
-
-            let diff = targetAngle - caneBone.rotation.z;
-            diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-
-            caneBone.rotation.z += diff * 0.15;
+            walkAction.timeScale = THREE.MathUtils.clamp(
+                speedSmooth / 1.2,
+                0.6,
+                1.5
+            );
         }
+        mixer.update(dt);
+        updateCane(dt);
+    }
+    if (SHOW_TOF_SENSOR && human) {
+        tofSensorMarker.visible = true;
+        tofSensorMarker.position.copy(getTofOrigin(tofOrigin));
     }
 
     controls.update();
@@ -386,7 +457,13 @@ loadData().then(animate).catch(console.error);
 let zadnjePoslano = 0;
 
 connectMqtt((p) => {
-    if (p.time === 0) tofMesh.count = 0;
+    if (p.time === 0) {
+        tofMesh.count = 0;
+        prevPoint = null;
+        speedSmooth = 0;
+        sensorYaw = null;
+        caneYawSmooth = 0;
+    }
     updateCube(p);
     addTofPoint(p);
 
@@ -399,4 +476,4 @@ connectMqtt((p) => {
             '*'
         );
     }
-});;
+});
