@@ -130,8 +130,32 @@ class OrientationViewer:
         roll = np.deg2rad(np.asarray(self.roll, dtype=float))
         h = d * np.cos(pitch) * np.cos(roll)
 
+        self.h_start = float(np.median(h[:10]))
         # Relativno glede na začetek.
         return h - np.median(h[:10])
+
+    def _tof_at_gyro_rate(self):
+        if self.tof_matrix is None:
+            return None
+
+        tof = np.asarray(self.tof_matrix, dtype=float)
+
+        tof = tof.reshape(len(tof), -1)[:, 0]
+
+        tof[(tof <= 0) | (tof > 4000)] = np.nan
+
+        t_tof = np.arange(len(tof)) / self.tof_fvz
+        t_gyro = np.arange(self.N) / self.gyro_fvz
+
+        indices = np.rint(t_gyro * self.tof_fvz).astype(int)
+
+        distances = np.full(self.N, np.nan)
+
+        valid = indices < len(tof)
+        distances[valid] = tof[indices[valid]]
+
+        # v m
+        return distances / 1000.0
 
     def export_path_data(self):
         """
@@ -139,11 +163,12 @@ class OrientationViewer:
         src/tools/webgl_app/path_data.json
         """
 
-        webgl_dir = Path(__file__).resolve().parent / "webgl_app"
+        webgl_dir = Path(__file__).resolve().parent / "threejs_orientation_viewer"
         webgl_dir.mkdir(parents=True, exist_ok=True)
 
         output_file = webgl_dir / "path_data.json"
 
+        tof_distances = self._tof_at_gyro_rate()
         points = []
 
         for i in range(self.N):
@@ -151,6 +176,7 @@ class OrientationViewer:
                 "x": float(self.path_x[i]),
                 "y": float(self.path_y[i]),
                 "z": float(self.path_z[i]),
+                "z_abs": float(self.path_z[i] + self.h_start),
                 "yaw": float(self.yaw[i]),
                 "pitch": float(self.pitch[i]),
                 "roll": float(self.roll[i]),
@@ -160,6 +186,12 @@ class OrientationViewer:
                     float(self.Q[i][3]),
                     float(self.Q[i][0])
                 ],
+                "tof_distance_m": (
+                    float(tof_distances[i])
+                    if tof_distances is not None
+                    and np.isfinite(tof_distances[i])
+                    else None
+                ),
                 "time": float(i / self.gyro_fvz)
             })
 
